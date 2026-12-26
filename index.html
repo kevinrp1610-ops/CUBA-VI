@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="Cuba VI: juego 3D gratis para el teléfono. Recorre la ciudad, trabaja, maneja, ve a la playa y al estadio. Juégalo en el navegador o instálalo como app.">
 <title>Cuba VI - Nueva Edición Completa</title>
 <meta name="theme-color" content="#7ec8f2">
 <link rel="manifest" href="manifest.webmanifest">
@@ -2156,6 +2157,10 @@ const WATER_Y = -0.3;
   // ================= 6. FAROLES Y VEGETACIÓN URBANA =================
   function lampAt(x, z, rotY = 0) {
     if (isOnRoad(x, z, 0.5)) return;
+    // calles de la parte exterior (isOnRoad no las incluye): avenidas hasta ±150 y anillo en ±132
+    const ax = Math.abs(x), az = Math.abs(z), hw = ROAD_W / 2 + 0.5;
+    if ((az < hw && ax > 95 && ax < 151) || (ax < hw && az > 95 && az < 151) ||
+        (Math.abs(ax - 132) < hw && az < 136) || (Math.abs(az - 132) < hw && ax < 136)) return;
     const c = Math.cos(rotY), s = Math.sin(rotY);
     const rx = (lx, lz) => x + lx * c + lz * s;
     const rz = (lx, lz) => z - lx * s + lz * c;
@@ -2165,6 +2170,7 @@ const WATER_Y = -0.3;
     queueStatic(boxGeo(0.36, 0.18, 0.56), lampMat, rx(0, 0.65), 4.58, rz(0, 0.65), 0, rotY, 0, 1, 1, 1, false, false);
     solid(x, z, 0.3, 0.3);
     mapCircles.push({ x, z, r: 0.6, c: '#ffeb3b' });
+    (window.__cvLamps = window.__cvLamps || []).push([rx(0, 0.65), rz(0, 0.65)]);
   }
 
   for (const t of [-82, -46, -22, 22, 46, 82]) {
@@ -6237,7 +6243,7 @@ const WATER_Y = -0.3;
         const left = driveInput.left || keys.KeyA || keys.ArrowLeft;
         const right = driveInput.right || keys.KeyD || keys.ArrowRight;
 
-        if (gas) carSpeed = Math.min(activeVeh.maxSpd, carSpeed + activeVeh.acc * dt);
+        if (gas) carSpeed = Math.min(activeVeh.maxSpd * (turboT > 0 ? 1.45 : 1), carSpeed + activeVeh.acc * (turboT > 0 ? 2.2 : 1) * dt);
         else if (brake) carSpeed = Math.max(-activeVeh.maxSpd * 0.4, carSpeed - activeVeh.brake * dt);
         else carSpeed *= Math.pow(0.18, dt);
 
@@ -6332,7 +6338,14 @@ const WATER_Y = -0.3;
         const wantSwim = (zone === 'beach' && !inside && islandRho(player.position.x, player.position.z) > 1 && !sleeping) || inPool;
         swimAmt += ((wantSwim ? 1 : 0) - swimAmt) * Math.min(1, dt * 6);
         const floorY = zone === 'beach' && !inside ? groundY(player.position.x, player.position.z) : (zone === 'stadium' && !inside ? (stadSit ? stadSit.h - 0.6 : stadFloorY(player.position.x, player.position.z)) : 0);
+        player.position.y -= jumpY; jumpY = 0;
         player.position.y += ((wantSwim ? (inPool ? 0.05 : WATER_Y + 0.05) : floorY) - player.position.y) * Math.min(1, dt * 6);
+        if (jumpT >= 0) {
+          jumpT += dt;
+          if (jumpT >= 0.55 || swimAmt > 0.2 || sleeping || stadSit) jumpT = -1;
+          else jumpY = Math.sin(jumpT / 0.55 * Math.PI) * 1.5;
+        }
+        player.position.y += jumpY;
         if (swimAmt > 0.002) {
           P.body.rotation.x = 1.35 * swimAmt;
           swimWasOn = true;
@@ -6479,6 +6492,7 @@ const WATER_Y = -0.3;
   // ================= MODS v44: sonido, pausa, ajustes, misiones ========
   // =====================================================================
   let paused = false, camSens = 1, noSave = false;
+  let jumpT = -1, jumpY = 0, turboT = 0;
   const SET_KEY = 'cuba_vi_settings_v1';
   const SET = Object.assign({ music: 0.5, sfx: 0.7, vib: true, quality: 2, lang: 'es', ui: 1, sens: 1 },
     (() => { try { return JSON.parse(localStorage.getItem(SET_KEY)) || {}; } catch (e) { return {}; } })());
@@ -6700,6 +6714,7 @@ const WATER_Y = -0.3;
     }
     scene.add(g);
     traffic.push({ g, s: i * (4 * TL / 6), v: 0, vt: 7 + (i % 3), honkCd: 0 });
+      (window.__cvTraffic = window.__cvTraffic || []).push(g);
   }
   function updateTraffic(dt, pos) {
     for (const c of traffic) {
@@ -6739,7 +6754,7 @@ const WATER_Y = -0.3;
     let h = '';
     if (view === 'main') {
       h = H('⏸ ' + T('pause')) + B('resume', '▶ ' + T('resume'), 'pri') + B('save', '💾 ' + T('save')) + B('v:progress', '🎯 ' + T('progress')) +
-        B('v:settings', '⚙️ ' + T('settings')) + B('v:backup', '📦 ' + T('backup')) + B('tut', '📖 ' + T('tutorial')) + B('fs', '⛶ ' + T('fullscreen')) + B('install', '📲 ' + T('install')) +
+        B('v:settings', '⚙️ ' + T('settings')) + B('v:backup', '📦 ' + T('backup')) + B('tut', '📖 ' + T('tutorial')) + B('fs', '⛶ ' + T('fullscreen')) + B('install', '📲 ' + T('install')) + B('share', '📤 ' + (SET.lang === 'en' ? 'Share game' : 'Compartir juego')) +
         B('v:credits', 'ℹ️ ' + T('credits')) + B('quit', '🏠 ' + T('quit'));
     } else if (view === 'settings') {
       h = H('⚙️ ' + T('settings')) +
@@ -6766,7 +6781,7 @@ const WATER_Y = -0.3;
         `<div class="cv-sm" style="margin-top:10px">${T('import')}</div><textarea id="cvImp"></textarea>` + B('import', '⬇️ ' + T('import')) +
         B('newgame', '🗑️ ' + (newGameArmed ? T('sure') : T('newgame'))) + B('v:main', T('back'));
     } else if (view === 'credits') {
-      h = H('ℹ️ Cuba VI') + `<div class="cv-li">Cuba VI (beta) · v46</div><div class="cv-li">Three.js r128</div><div class="cv-li">${SET.lang === 'en' ? 'Music and sound effects are generated in-game.' : 'La música y los efectos se generan dentro del juego.'}</div>` + B('v:main', T('back'));
+      h = H('ℹ️ Cuba VI') + `<div class="cv-li">Cuba VI (beta) · v51</div><div class="cv-li">Three.js r128</div><div class="cv-li">${SET.lang === 'en' ? 'Music and sound effects are generated in-game.' : 'La música y los efectos se generan dentro del juego.'}</div>` + B('v:main', T('back'));
     }
     menu.innerHTML = `<div class="cv-card">${h}</div>`;
   }
@@ -6787,6 +6802,7 @@ const WATER_Y = -0.3;
     else if (a === 'tut') { closeMenu(); showTut(0); }
     else if (a === 'fs') toggleFS();
     else if (a === 'install') installApp();
+    else if (a === 'share') shareGame();
     else if (a === 'quit') { manualSave(); noSave = true; location.reload(); }
     else if (a === 'vib') { SET.vib = !SET.vib; saveSet(); vib(40); renderMenu(); }
     else if (a === 'lang') { SET.lang = SET.lang === 'es' ? 'en' : 'es'; document.documentElement.lang = SET.lang; saveSet(); renderMenu(); updateHUD(); }
@@ -6815,7 +6831,7 @@ const WATER_Y = -0.3;
     saveSet();
   });
   function applyQuality() {
-    const r = { 1: 0.75, 2: 1, 3: 1.25 }[SET.quality] || 1;
+    const r = { 1: 0.75, 2: 1.15, 3: 1.75 }[SET.quality] || 1;
     renderer.setPixelRatio(Math.min(devicePixelRatio, r)); applyViewport();
   }
   applyQuality();
@@ -6849,7 +6865,7 @@ const WATER_Y = -0.3;
     const row = document.createElement('div'); row.className = 'cv-startrow';
     row.innerHTML = '<button data-s="set">⚙️ Ajustes</button><button data-s="cred">ℹ️ Créditos</button><button data-s="new">🗑️ Nuevo juego</button><button data-s="fs">⛶ Pantalla completa</button>';
     startEl.appendChild(row);
-    const ver = document.createElement('p'); ver.style.cssText = 'font-size:12px;color:#90a4ae;margin-top:8px'; ver.textContent = 'Cuba VI (beta) · v46'; startEl.appendChild(ver);
+    const ver = document.createElement('p'); ver.style.cssText = 'font-size:12px;color:#90a4ae;margin-top:8px'; ver.textContent = 'Cuba VI (beta) · v51'; startEl.appendChild(ver);
     row.addEventListener('click', e => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       const s = b.dataset.s;
@@ -7094,6 +7110,7 @@ const WATER_Y = -0.3;
         else if (photoOn) togglePhoto(false);
       }
     });
+    window.__cvUI = { showPanel, closePanel, timingGame: o => timingGame(o), h2, pb };
     const energyOk = n => { if (state.energy < n) { toast('😮‍💨 Estás muy cansado.'); sfx('err'); return false; } return true; };
     const addMoney = n => { state.money += n; };
 
@@ -7181,7 +7198,7 @@ const WATER_Y = -0.3;
       const l = stations.map(s => { const [dx, dz] = doorPoint(s, 3); return { id: s.id, name: s.name, x: dx, z: dz }; });
       if (gas) l.push({ id: 'gas', name: 'Gasolinera', x: gas.x, z: gas.z + 6 });
       if (casino) l.push({ id: 'casino', name: 'Casino', x: casino.ax, z: casino.az });
-      return l;
+      return l.concat(window.__cvPlaces || []);
     };
 
     // ---------- gasolinera ----------
@@ -7741,6 +7758,706 @@ const WATER_Y = -0.3;
     }
     const tut2 = () => document.getElementById('cvTut').style.display !== 'flex';
     requestAnimationFrame(loop2);
+  })();
+
+
+  // =====================================================================
+  // ================= MODS v47 ==========================================
+  // =====================================================================
+  async function shareGame() {
+    const url = /^https?:$/.test(location.protocol) ? location.origin + location.pathname : 'https://kevinrp1610-ops.github.io/CUBA-VI/';
+    try {
+      if (navigator.share) await navigator.share({ title: 'Cuba VI', text: '¡Juega Cuba VI! 🇨🇺', url });
+      else { await navigator.clipboard.writeText(url); toast('🔗 Enlace copiado'); }
+    } catch (e) { if (e.name !== 'AbortError') prompt('Copia el enlace:', url); }
+  }
+  (function () {
+    const css = document.createElement('style');
+    css.textContent = `
+      .v47 { position: fixed; z-index: 50; display: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.55); background: rgba(16,20,30,.78); color: #fff; font: 700 12px 'Segoe UI', Arial, sans-serif; width: 62px; height: 62px; right: 124px; bottom: 184px; touch-action: manipulation; scale: var(--ui); }
+      @media (orientation: landscape) { #v47jump { right: 204px; bottom: 32px; } #v47speed { left: 50%; transform: translateX(-50%); bottom: 14px; } }
+      #v47speed { position: fixed; z-index: 45; left: 24px; min-width: 62px; bottom: 270px; display: none; text-align: center; pointer-events: none; color: #fff; font: 800 30px 'Segoe UI', Arial, sans-serif; text-shadow: 0 0 6px #000; }
+      #v47speed small { display: block; font-size: 11px; }`;
+    document.head.appendChild(css);
+    const mkEl = (tag, id, cls, html) => { const e = document.createElement(tag); e.id = id; e.className = cls; e.innerHTML = html; document.body.appendChild(e); return e; };
+    const jumpBtn = mkEl('button', 'v47jump', 'v47', '🦘<br>Saltar');
+    const turboBtn = mkEl('button', 'v47turbo', 'v47', '🔥<br>Turbo');
+    const speedEl = mkEl('div', 'v47speed', '', '');
+
+    // 1. Saltar
+    const jump = () => { if (started && !paused && !driving && !sleeping && !working && !stadSit && jumpT < 0) { jumpT = 0; sfx('step'); vib(10); } };
+    jumpBtn.addEventListener('pointerdown', e => { e.preventDefault(); jump(); });
+    window.addEventListener('keydown', e => { if (e.code === 'Space' && started) { e.preventDefault(); jump(); } });
+
+    // 2. Turbo (3 s, se recarga en 10 s)
+    let turboCd = 0;
+    const turbo = () => { if (driving && !paused && turboCd <= 0) { turboT = 3; turboCd = 10; sfx('alarm'); vib(40); toast('🔥 ¡Turbo!'); } };
+    turboBtn.addEventListener('pointerdown', e => { e.preventDefault(); turbo(); });
+    window.addEventListener('keydown', e => { if (e.code === 'KeyB') turbo(); });
+
+    // 3. Monedas de oro escondidas
+    if (!Array.isArray(state.coins)) state.coins = [];
+    const coins = [], N = 15;
+    {
+      let seed = 1959;
+      const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const geo = new THREE.CylinderGeometry(0.6, 0.6, 0.14, 20);
+      const m = new THREE.MeshStandardMaterial({ color: 0xffc107, roughness: 0.3, metalness: 0.6, emissive: 0x6b4e00 });
+      for (let tries = 0; coins.length < N && tries < 4000; tries++) {
+        const x = (r() - 0.5) * 150, z = (r() - 0.5) * 150;
+        if (obstacles.some(b => Math.abs(x - b.x) < b.hx + 1.4 && Math.abs(z - b.z) < b.hz + 1.4)) continue;
+        if (coins.some(c => Math.hypot(c.x - x, c.z - z) < 18)) continue;
+        const g = new THREE.Group(), disc = new THREE.Mesh(geo, m);
+        disc.rotation.x = Math.PI / 2; g.add(disc); g.position.set(x, 1.1, z); scene.add(g);
+        coins.push({ x, z, g });
+      }
+    }
+
+    // 4. Premio diario con racha  5. Reto del día
+    const dayKey = (off = 0) => { const d = new Date(Date.now() + off * 86400000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+    const CHALL = [
+      { k: 'walk', goal: 600, t: 'Camina 600 m', r: 150 },
+      { k: 'drive', goal: 1000, t: 'Maneja 1 km', r: 200 },
+      { k: 'earned', goal: 300, t: 'Gana $300', r: 150 },
+      { k: 'play', goal: 600, t: 'Juega 10 minutos', r: 120 }
+    ];
+    let claimed = false;
+    function checkDaily() {
+      const today = dayKey();
+      if (!state.daily || state.daily.date !== today) {
+        const prev = state.daily;
+        const streak = prev && prev.date === dayKey(-1) ? Math.min(7, prev.streak + 1) : 1;
+        // si todavía no tiene vehículo, no le toca el reto de manejar
+        const pool = CHALL.filter(c => c.k !== 'drive' || state.hasRedCar || state.hasBike);
+        const c = pool[new Date().getDate() % pool.length];
+        state.daily = { date: today, streak, k: c.k, from: state.stats[c.k], done: false };
+        const prize = 50 * streak;
+        state.money += prize;
+        if (c.k === 'earned') state.daily.from += prize;
+        toast(`🎁 Premio diario: +$${prize} (racha ${streak} día${streak > 1 ? 's' : ''})`); sfx('ach');
+      }
+    }
+
+    const _uh47 = updateHUD;
+    updateHUD = function () {
+      _uh47.apply(this, arguments);
+      try {
+        let x = `<br>🪙 <b>${state.coins.length}/${N}</b>`;
+        const d = state.daily;
+        if (d) {
+          const c = CHALL.find(c => c.k === d.k);
+          x += d.done ? ' · ⭐ Reto cumplido' : ` · <span style="font-size:12px">⭐ ${c.t} (${Math.min(100, Math.floor((state.stats[c.k] - d.from) / c.goal * 100))}%)</span>`;
+        }
+        document.getElementById('hud').insertAdjacentHTML('beforeend', x);
+      } catch (e) {}
+    };
+
+    // 7. Pantalla siempre encendida mientras juegas
+    let lock = null, locking = false;
+    async function keepAwake() {
+      if (!navigator.wakeLock || lock || locking || document.hidden) return;
+      locking = true;
+      try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (e) {}
+      locking = false;
+    }
+    window.addEventListener('pointerdown', () => { if (started) keepAwake(); });
+
+    // 8. Botón para compartir en la pantalla de inicio
+    const row = document.querySelector('#start .cv-startrow');
+    if (row) { const b = document.createElement('button'); b.textContent = '📤 Compartir'; b.addEventListener('click', shareGame); row.appendChild(b); }
+
+    // 9. Aviso de versión nueva
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.addEventListener('message', e => {
+        if (e.data !== 'nueva-version' || document.getElementById('v47up')) return;
+        const b = mkEl('button', 'v47up', '', '🆕 Hay una versión nueva. Toca para actualizar');
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:9500;padding:10px 14px;border-radius:12px;border:0;background:#2e7d32;color:#fff;font-weight:700;width:min(92vw,360px)';
+        b.onclick = () => { if (!noSave) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch (er) {} } location.reload(); };
+      });
+      if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages();
+    }
+
+    // bucle: monedas, turbo, velocímetro y 10. calidad automática si va lento
+    let prev = performance.now(), tick = 0, frames = 0, ft = 0, slow = false;
+    function loop47(now) {
+      requestAnimationFrame(loop47);
+      const real = (now - prev) / 1000, dt = Math.min(real, 0.1); prev = now;
+      const free = started && !paused && !window.__cvPanelOpen;
+      const ui = free && !phoneOpen;
+      jumpBtn.style.display = ui && !driving && !inside ? 'block' : 'none';
+      turboBtn.style.display = ui && driving ? 'block' : 'none';
+      speedEl.style.display = ui && driving ? 'block' : 'none';
+      if (!free) return;
+      if (turboT > 0) turboT -= dt;
+      if (turboCd > 0) turboCd -= dt;
+      turboBtn.style.opacity = turboCd > 0 ? 0.4 : 1;
+      // 6. Velocímetro
+      if (driving) speedEl.innerHTML = `${Math.round(Math.abs(carSpeed) * 3.6)}<small>km/h${turboT > 0 ? ' 🔥' : ''}</small>`;
+      const show = zone === 'city' && !inside;
+      const pos = driving && activeVeh.mesh ? activeVeh.mesh.position : player.position;
+      coins.forEach((c, i) => {
+        const got = state.coins.includes(i);
+        c.g.visible = show && !got;
+        if (got) return;
+        c.g.rotation.y += dt * 2.5;
+        if (show && Math.hypot(pos.x - c.x, pos.z - c.z) < (driving ? 2.6 : 1.5)) {
+          state.coins.push(i); state.money += 40; sfx('ach'); vib(30);
+          toast(`🪙 Moneda ${state.coins.length}/${N} · +$40`);
+          if (state.coins.length === N) { state.money += 2000; toast('🏆 ¡Encontraste todas las monedas! +$2000'); }
+          updateHUD();
+        }
+      });
+      tick += dt;
+      if (tick >= 1) {
+        tick = 0;
+        checkDaily();
+        const d = state.daily, c = CHALL.find(c => c.k === d.k);
+        if (!d.done && state.stats[c.k] - d.from >= c.goal) { d.done = true; state.money += c.r; toast(`⭐ Reto del día cumplido: +$${c.r}`); sfx('ach'); }
+        keepAwake();
+      }
+      if (!slow && !document.hidden && real < 0.5) {
+        frames++; ft += real;
+        if (ft >= 8) {
+          if (frames / ft < 22 && SET.quality > 1) { slow = true; SET.quality--; saveSet(); applyQuality(); toast('⚙️ Bajé la calidad gráfica para que vaya más fluido'); }
+          frames = 0; ft = 0;
+        }
+      }
+    }
+    requestAnimationFrame(loop47);
+  })();
+
+
+  // =====================================================================
+  // ================= MODS v48: lugares y vehículos nuevos ==============
+  // =====================================================================
+  (function () {
+    const UI = window.__cvUI; if (!UI) return;
+    const { showPanel, closePanel, timingGame, h2, pb } = UI;
+    const M = (c, r = 0.6, m = 0.2) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+    const part = (parent, geo, mat_, x, y, z) => { const o = new THREE.Mesh(geo, mat_); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+    const bx = (p, w, h, d, c, x, y, z) => part(p, new THREE.BoxGeometry(w, h, d), M(c), x, y, z);
+    const cl = (p, rt, rb, h, c, x, y, z, seg = 16) => part(p, new THREE.CylinderGeometry(rt, rb, h, seg), M(c), x, y, z);
+    const sph = (p, r, c, x, y, z) => part(p, new THREE.SphereGeometry(r, 14, 12), M(c), x, y, z);
+    const sign = (text, bg, fg, w, x, y, z) => {
+      const cv = document.createElement('canvas'); cv.width = 512; cv.height = 112;
+      const g = cv.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 512, 112);
+      g.fillStyle = fg; g.font = 'bold 52px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 58, 490);
+      const geo = new THREE.PlaneGeometry(w, w * 112 / 512), sm = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) });
+      part(scene, geo, sm, x, y, z + 0.03); part(scene, geo, sm, x, y, z - 0.03).rotation.y = Math.PI;
+    };
+
+    // ---------- buscar terreno libre ----------
+    const taken = [];
+    function spot(w, d) {
+      let best = null, bs = 1e9;
+      for (const gap of [34, 22]) {
+        for (let x = -CITY_LIMIT + 14; x <= CITY_LIMIT - 14; x += 4) for (let z = -CITY_LIMIT + 14; z <= CITY_LIMIT - 14; z += 4) {
+          if (taken.some(a => Math.hypot(a.x - x, a.z - z) < gap)) continue;
+          let ok = true;
+          for (let dx = -w / 2 - 1; dx <= w / 2 + 1 && ok; dx += 2) for (let dz = -d / 2 - 1; dz <= d / 2 + 1; dz += 2) {
+            if (blockedAt(x + dx, z + dz, 1) || isOnRoad(x + dx, z + dz, 1.5)) { ok = false; break; }
+          }
+          if (!ok) continue;
+          const sc = Math.hypot(x, z);
+          if (sc < bs) { bs = sc; best = { x, z }; }
+        }
+        if (best) break;
+      }
+      if (best) taken.push(best);
+      return best;
+    }
+    const places = [];
+    function place(id, name, icon, w, d, build, open) {
+      try {
+        // sitio fijo de cada lugar, para que no se muevan si cambia algo del mapa
+        const s = { dealer: { x: 112, z: 112 }, helado: { x: 40, z: 16 }, paladar: { x: -80, z: -64 }, pelota: { x: -64, z: 80 }, faro: { x: -112, z: -112 } }[id] || spot(w, d);
+        if (!s) return console.warn('sin terreno:', name);
+        build(s.x, s.z);
+        places.push({ id, name, icon, x: s.x, z: s.z + d / 2 - 1, cx: s.x, cz: s.z, open });
+      } catch (e) { console.warn(name, e); }
+    }
+    const solidAt = (x, z, hx, hz) => obstacles.push({ x, z, hx, hz });
+
+    // ---------- vehículos ----------
+    const wheel = (car, list, x, y, z, r, w) => {
+      const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.order = 'YXZ';
+      const geo = new THREE.CylinderGeometry(r, r, w, 16); geo.rotateZ(Math.PI / 2);
+      part(g, geo, M(0x161616, 0.9), 0, 0, 0);
+      const hub = new THREE.CylinderGeometry(r * 0.45, r * 0.45, w + 0.03, 10); hub.rotateZ(Math.PI / 2);
+      part(g, hub, M(0xcfd8dc, 0.3, 0.8), 0, 0, 0);
+      car.add(g); list.push(g); return g;
+    };
+    function mkMoto() {
+      const g = new THREE.Group(), w = [];
+      wheel(g, w, 0, 0.42, -0.75, 0.42, 0.22); const f = wheel(g, w, 0, 0.42, 0.75, 0.42, 0.18);
+      bx(g, 0.42, 0.42, 1.3, 0x1565c0, 0, 0.78, -0.1); bx(g, 0.36, 0.14, 0.8, 0x212121, 0, 1.06, -0.3);
+      bx(g, 0.34, 0.9, 0.2, 0x1565c0, 0, 1.05, 0.58); bx(g, 0.9, 0.08, 0.08, 0x212121, 0, 1.5, 0.55);
+      bx(g, 0.22, 0.16, 0.1, 0xfff59d, 0, 1.3, 0.72);
+      return { mesh: g, wheels: w, frontWheels: [f], isBike: true, S: 1.1, grip: { z: 0.55, y: 1.5 } };
+    }
+    function mkBicitaxi() {
+      const g = new THREE.Group(), w = [];
+      const f = wheel(g, w, 0, 0.46, 0.8, 0.46, 0.12);
+      wheel(g, w, -0.75, 0.46, -1.3, 0.46, 0.12); wheel(g, w, 0.75, 0.46, -1.3, 0.46, 0.12);
+      bx(g, 0.12, 0.12, 2.1, 0xc62828, 0, 0.6, -0.2); bx(g, 1.35, 0.14, 0.9, 0xc62828, 0, 0.78, -1.3);
+      bx(g, 1.3, 0.8, 0.12, 0xc62828, 0, 1.25, -1.72); bx(g, 0.16, 0.08, 0.34, 0x212121, 0, 1.4, -0.3);
+      bx(g, 0.1, 0.9, 0.1, 0xb0bec5, 0, 1.05, 0.72); bx(g, 0.8, 0.08, 0.08, 0x212121, 0, 1.55, 0.6);
+      for (const x of [-0.68, 0.68]) bx(g, 0.07, 1.5, 0.07, 0xb0bec5, x, 1.9, -1.72);
+      bx(g, 1.6, 0.1, 1.3, 0x0277bd, 0, 2.68, -1.35);
+      return { mesh: g, wheels: w, frontWheels: [f], isBike: true, S: 1.3, grip: { z: 0.6, y: 1.55 } };
+    }
+    function mkAlmendron() {
+      const g = new THREE.Group(), w = [], fw = [];
+      for (const x of [-1.15, 1.15]) for (const z of [1.55, -1.55]) { const n = wheel(g, w, x, 0.46, z, 0.46, 0.34); if (z > 0) fw.push(n); }
+      bx(g, 2.35, 0.75, 4.9, 0x26c6da, 0, 0.82, 0); bx(g, 2.1, 0.75, 2.3, 0x26c6da, 0, 1.55, -0.3);
+      bx(g, 2.16, 0.45, 2.0, 0x263238, 0, 1.6, -0.3); bx(g, 2.14, 0.14, 2.4, 0xfafafa, 0, 1.99, -0.3);
+      bx(g, 2.4, 0.16, 4.95, 0xfafafa, 0, 0.9, 0); bx(g, 1.5, 0.3, 0.12, 0xcfd8dc, 0, 0.78, 2.47);
+      bx(g, 2.5, 0.2, 0.25, 0xcfd8dc, 0, 0.52, 2.5); bx(g, 2.5, 0.2, 0.25, 0xcfd8dc, 0, 0.52, -2.5);
+      for (const x of [-0.85, 0.85]) { sph(g, 0.18, 0xfff9c4, x, 1.0, 2.44); bx(g, 0.14, 0.5, 0.7, 0x26c6da, x * 1.28, 1.25, -2.1); sph(g, 0.14, 0xd50000, x * 1.2, 0.95, -2.46); }
+      return { mesh: g, wheels: w, frontWheels: fw };
+    }
+    function mkGuagua() {
+      const g = new THREE.Group(), w = [], fw = [];
+      for (const x of [-1.3, 1.3]) for (const z of [2.3, -2.3]) { const n = wheel(g, w, x, 0.6, z, 0.6, 0.4); if (z > 0) fw.push(n); }
+      bx(g, 2.7, 2.3, 7.2, 0xfbc02d, 0, 1.9, 0); bx(g, 2.76, 0.85, 6.4, 0x263238, 0, 2.4, -0.1);
+      bx(g, 2.4, 1.2, 0.1, 0x90caf9, 0, 2.25, 3.6); bx(g, 2.8, 0.18, 7.3, 0x1565c0, 0, 1.45, 0);
+      for (const z of [-2.2, -0.7, 0.8, 2.3]) bx(g, 2.8, 0.9, 0.14, 0xfbc02d, 0, 2.4, z);
+      for (const x of [-0.95, 0.95]) sph(g, 0.17, 0xfff9c4, x, 1.1, 3.6);
+      return { mesh: g, wheels: w, frontWheels: fw };
+    }
+    const DEFS = [
+      { id: 'moto', name: 'Moto eléctrica', icon: '🛵', price: 600, make: mkMoto, spd: 18, acc: 14, brake: 20, steer: 2.7 },
+      { id: 'bicitaxi', name: 'Bicitaxi', icon: '🚲', price: 400, make: mkBicitaxi, spd: 9, acc: 5, brake: 9, steer: 2.3, pay: 1 },
+      { id: 'almendron', name: 'Almendrón', icon: '🚙', price: 3000, make: mkAlmendron, spd: 22, acc: 13, brake: 20, steer: 2.1, pay: 1.6 },
+      { id: 'guagua', name: 'Guagua', icon: '🚌', price: 8000, make: mkGuagua, spd: 17, acc: 8, brake: 16, steer: 1.6, pay: 2.6 }
+    ];
+    if (!state.veh) state.veh = {};
+    const fleet = {};
+    let dealer = null;
+    const sync = d => {
+      const st_ = state.veh[d.id], v = fleet[d.id];
+      v.mesh.visible = !!st_;
+      if (st_) { v.mesh.position.set(st_.x, 0, st_.z); v.mesh.rotation.y = st_.yaw || 0; }
+    };
+    const slot = i => ({ x: dealer.cx - 7.5 + i * 5, z: dealer.cz + 2, yaw: 0 });
+    const custom = v => v && v.cvId;
+    function makeFleet() {
+      for (const d of DEFS) {
+        const v = d.make(); v.cvId = d.id; v.maxSpd = d.spd; v.acc = d.acc; v.brake = d.brake; v.steer = d.steer;
+        scene.add(v.mesh); fleet[d.id] = v; sync(d);
+      }
+    }
+    const _save = saveVehState;
+    saveVehState = function (v) {
+      if (!custom(v)) return _save.apply(this, arguments);
+      state.veh[v.cvId] = { x: v.mesh.position.x, z: v.mesh.position.z, yaw: v.mesh.rotation.y };
+    };
+    const _drive = setDrivingMode;
+    setDrivingMode = function (active, veh) {
+      const r = _drive.apply(this, arguments);
+      if (custom(activeVeh)) {
+        const d = DEFS.find(x => x.id === activeVeh.cvId);
+        showMsg(active ? `Manejando tu ${d.name}. Toca E para bajar.` : `Bajaste: ${d.name}.`);
+      }
+      return r;
+    };
+
+    function openDealer() {
+      showPanel(() => h2('🚘 Concesionario') + `<div class="cv-sm">Tienes $${Math.floor(state.money)}. Con bicitaxi, almendrón o guagua puedes llevar pasajeros.</div>` +
+        DEFS.map(d => state.veh[d.id] ? pb('bring', `${d.icon} ${d.name}: traer al parqueo`, 'sel', d.id) : pb('buy', `${d.icon} ${d.name} — $${d.price}`, '', d.id)).join(''),
+        (a, id) => {
+          const i = DEFS.findIndex(d => d.id === id), d = DEFS[i]; if (!d) return;
+          if (a === 'buy') {
+            if (state.veh[id]) return;
+            if (state.money < d.price) { toast('No te alcanza el dinero.'); return sfx('err'); }
+            state.money -= d.price; logAct(`${d.icon} Compraste: ${d.name}`);
+          }
+          state.veh[id] = slot(i); sync(d); closePanel(); sfx('ach'); toast(`${d.icon} ${d.name} te espera en el parqueo`); updateHUD();
+        });
+    }
+
+    // ---------- los cinco lugares ----------
+    place('dealer', 'Concesionario', '🚘', 20, 16, (x, z) => {
+      bx(scene, 20, 0.08, 10, 0x546e7a, x, 0.06, z + 2);
+      bx(scene, 14, 4.5, 4.5, 0xeceff1, x, 2.25, z - 5.2); bx(scene, 14.6, 0.4, 5.1, 0x1565c0, x, 4.7, z - 5.2);
+      bx(scene, 12, 2.6, 0.15, 0x81d4fa, x, 1.6, z - 2.9);
+      sign('CONCESIONARIO', '#1565c0', '#ffffff', 10, x, 5.9, z - 3);
+      solidAt(x, z - 5.2, 7.2, 2.4);
+    }, openDealer);
+    dealer = places.find(p => p.id === 'dealer');
+
+    const eat = (title, items) => () => showPanel(() => h2(title) + `<div class="cv-sm">Tienes $${Math.floor(state.money)}</div>` +
+      items.map((it, i) => pb('eat', `${it[0]} — $${it[1]} (hambre +${it[2]}, energía +${it[3]})`, '', i)).join(''),
+      (a, i) => {
+        const it = items[+i]; if (!it) return;
+        if (state.money < it[1]) { toast('No te alcanza el dinero.'); return sfx('err'); }
+        state.money -= it[1]; state.hunger = Math.min(100, state.hunger + it[2]); state.energy = Math.max(state.energy, Math.min(100, state.energy + it[3]));
+        sfx('spend'); toast(`😋 ${it[0]}`); updateHUD();
+      });
+
+    place('helado', 'Heladería La Copa', '🍦', 12, 12, (x, z) => {
+      cl(scene, 3, 3, 2.6, 0xfff8e1, x, 1.3, z - 1); cl(scene, 0.2, 4.6, 1.4, 0xec407a, x, 3.3, z - 1, 24);
+      cl(scene, 0.15, 0.9, 1.8, 0xd7a86e, x, 5, z - 1); sph(scene, 0.95, 0xf8bbd0, x, 6.2, z - 1); sph(scene, 0.35, 0xd50000, x, 7.2, z - 1);
+      sign('LA COPA HELADA', '#ec407a', '#ffffff', 6, x, 2.9, z + 3.7);
+      solidAt(x, z - 1, 3, 3);
+    }, eat('🍦 La Copa Helada', [['Barquillo', 8, 8, 6], ['Ensalada de helado', 20, 25, 12], ['Copa especial', 35, 40, 25]]));
+
+    place('paladar', 'Paladar El Sazón', '🍽️', 14, 12, (x, z) => {
+      bx(scene, 9, 4, 5, 0xffcc80, x, 2, z - 3); bx(scene, 10, 0.5, 6, 0xbf360c, x, 4.3, z - 3);
+      bx(scene, 1.6, 2.6, 0.15, 0x4e342e, x, 1.3, z - 0.45);
+      for (const t of [-4, 4]) { cl(scene, 0.9, 0.9, 0.12, 0xfafafa, x + t, 1, z + 2); cl(scene, 0.08, 0.08, 1, 0x616161, x + t, 0.5, z + 2); cl(scene, 0.1, 1.5, 0.7, 0x2e7d32, x + t, 2.6, z + 2); cl(scene, 0.05, 0.05, 1.6, 0x616161, x + t, 1.8, z + 2); solidAt(x + t, z + 2, 0.8, 0.8); }
+      sign('PALADAR EL SAZÓN', '#bf360c', '#fff8e1', 7, x, 5.2, z - 0.3);
+      solidAt(x, z - 3, 4.6, 2.6);
+    }, eat('🍽️ Paladar El Sazón', [['Pan con lechón', 18, 35, 8], ['Arroz congrí y yuca', 30, 60, 15], ['Ropa vieja completa', 55, 100, 30]]));
+
+    place('pelota', 'Terreno de Pelota', '⚾', 16, 16, (x, z) => {
+      bx(scene, 16, 0.08, 16, 0x388e3c, x, 0.06, z);
+      const dirt = bx(scene, 7, 0.1, 7, 0xbc8f5f, x, 0.09, z); dirt.rotation.y = Math.PI / 4;
+      for (const [dx, dz] of [[0, 4.6], [4.6, 0], [0, -4.6], [-4.6, 0]]) bx(scene, 0.6, 0.12, 0.6, 0xffffff, x + dx, 0.18, z + dz);
+      for (let i = 0; i < 3; i++) bx(scene, 14, 0.4, 0.8, 0x1e88e5, x, 0.3 + i * 0.5, z - 6.2 - i * 0.6);
+      for (const dx of [-7.5, 7.5]) { cl(scene, 0.12, 0.12, 6, 0x90a4ae, x + dx, 3, z - 7); bx(scene, 1.2, 0.6, 0.3, 0xfff59d, x + dx, 6.2, z - 7); solidAt(x + dx, z - 7, 0.3, 0.3); }
+      sign('PELOTA', '#0d47a1', '#ffffff', 5, x, 3.4, z - 7.4);
+      solidAt(x, z - 6.8, 7, 1.2);
+    }, () => {
+      if (state.energy < 8) return toast('😮‍💨 Estás muy cansado.');
+      timingGame({ title: '⚾ Al bate', rounds: 5, speed: 2.1, zone: 0.15, btn: '¡Batear!', onEnd: (h, p) => {
+        state.energy = Math.max(0, state.energy - 8);
+        const hr = h === 5, r = h * 15 + p * 10 + (hr ? 75 : 0);
+        state.money += r; toast(hr ? `⚾ ¡JONRÓN! +$${r}` : h ? `⚾ ${h} hit(s): +$${r}` : '⚾ Ponchado…'); sfx(h ? 'ach' : 'err');
+      } });
+    });
+
+    let beam = null;
+    place('faro', 'Faro del Morro', '🗼', 14, 14, (x, z) => {
+      cl(scene, 5, 6, 1.6, 0x8d7b68, x, 0.8, z - 1, 8);
+      cl(scene, 1.5, 2.2, 11, 0xfafafa, x, 7, z - 1); cl(scene, 1.75, 1.75, 0.5, 0x212121, x, 12.7, z - 1);
+      cl(scene, 1.1, 1.1, 1.5, 0xfff59d, x, 13.7, z - 1); cl(scene, 0.1, 1.6, 1.2, 0xc62828, x, 15, z - 1);
+      beam = new THREE.Group(); beam.position.set(x, 13.7, z - 1);
+      part(beam, new THREE.BoxGeometry(0.3, 0.3, 14), new THREE.MeshBasicMaterial({ color: 0xfff59d, transparent: true, opacity: 0.45 }), 0, 0, 7).castShadow = false;
+      scene.add(beam);
+      sign('FARO DEL MORRO', '#3e2723', '#ffe082', 6, x, 2.6, z + 5.2);
+      solidAt(x, z - 1, 5.2, 5.2);
+    }, () => {
+      const today = new Date().toDateString();
+      if (state.faroDay === today) return toast('🗼 La vista es preciosa. Vuelve mañana por tu premio.');
+      state.faroDay = today; state.money += 100; state.energy = Math.max(state.energy, 100);
+      toast('🗼 Vista desde el Morro: energía completa y +$100'); sfx('ach'); updateHUD();
+    });
+
+    makeFleet();
+    window.__cvPlaces = places.map(p => ({ id: 'v48-' + p.id, name: p.name, x: p.x, z: p.z }));
+
+    // ---------- pasajeros ----------
+    let ride = null;
+    const beacon = part(scene, new THREE.CylinderGeometry(2, 2, 24, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x00e676, transparent: true, opacity: 0.35, side: THREE.DoubleSide }), 0, 12, 0);
+    beacon.castShadow = false; beacon.visible = false;
+    const fare = document.createElement('button'); fare.id = 'v48fare';
+    fare.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:340px;z-index:55;display:none;padding:9px 14px;border-radius:12px;border:2px solid #a5d6a7;background:#2e7d32;color:#fff;font:700 13px Segoe UI,Arial,sans-serif;white-space:nowrap';
+    document.body.appendChild(fare);
+    const fcss = document.createElement('style'); fcss.textContent = '@media (orientation: landscape) { #v48fare { top: 150px !important; } }'; document.head.appendChild(fcss);
+    const destinos = () => places.map(p => ({ name: p.name, x: p.x, z: p.z + 3 }))
+      .concat(stations.map(s => { const [x, z] = doorPoint(s, 4); return { name: s.name, x, z }; }));
+    fare.addEventListener('click', () => {
+      if (ride) { ride = null; return toast('Carrera cancelada'); }
+      const p = activeVeh.mesh.position;
+      const list = destinos().filter(d => Math.hypot(d.x - p.x, d.z - p.z) > 35);
+      if (!list.length) return;
+      const d = list[Math.floor(Math.random() * list.length)];
+      const def = DEFS.find(x => x.id === activeVeh.cvId);
+      ride = { ...d, veh: def.id, pay: Math.round((15 + Math.hypot(d.x - p.x, d.z - p.z) * 0.6) * def.pay) };
+      toast(`🧍 «Llévame a ${d.name}» · paga $${ride.pay}`); sfx('click');
+    });
+
+    // ---------- acciones, mapa y bucle ----------
+    const _ca = currentAction;
+    currentAction = function () {
+      if (zone === 'city' && !inside) {
+        if (driving) {
+          if (custom(activeVeh)) return { text: 'Bajar del vehículo', run: () => setDrivingMode(false) };
+        } else {
+          const px = player.position.x, pz = player.position.z;
+          for (const d of DEFS) {
+            const m = fleet[d.id].mesh;
+            if (state.veh[d.id] && Math.hypot(px - m.position.x, pz - m.position.z) < (d.id === 'guagua' ? 4.6 : 3))
+              return { text: `${d.icon} Montar: ${d.name}`, run: () => setDrivingMode(true, fleet[d.id]) };
+          }
+          for (const p of places) if (Math.hypot(px - p.x, pz - p.z) < 4) return { text: `${p.icon} ${p.name}`, run: p.open };
+        }
+      }
+      return _ca.apply(this, arguments);
+    };
+    const toMini = (x, z) => toM(x, z);
+    const _dm = drawMap;
+    drawMap = function () {
+      _dm.apply(this, arguments);
+      if (!mapOn || inside || zone !== 'city') return;
+      mg.font = '10px Arial'; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+      for (const p of places) { const [x, y] = toMini(p.cx, p.cz); mg.fillText(p.icon, x, y); }
+      if (ride) { const [x, y] = toMini(ride.x, ride.z); mg.fillStyle = '#00e676'; mg.beginPath(); mg.arc(x, y, 5, 0, Math.PI * 2); mg.fill(); }
+      mg.textAlign = 'left'; mg.textBaseline = 'alphabetic';
+    };
+    const _uh48 = updateHUD;
+    updateHUD = function () {
+      _uh48.apply(this, arguments);
+      if (!ride) return;
+      const p = driving ? activeVeh.mesh.position : player.position;
+      document.getElementById('hud').insertAdjacentHTML('beforeend', `<br>🟢 ${ride.name}: <b>${Math.round(Math.hypot(ride.x - p.x, ride.z - p.z))} m</b>`);
+    };
+    let prev = performance.now();
+    function loop48(now) {
+      requestAnimationFrame(loop48);
+      const dt = Math.min((now - prev) / 1000, 0.1); prev = now;
+      if (beam) beam.rotation.y += dt * 0.8;
+      const taxi = driving && custom(activeVeh) && DEFS.find(d => d.id === activeVeh.cvId).pay;
+      fare.style.display = started && !paused && !phoneOpen && zone === 'city' && taxi ? 'block' : 'none';
+      const label = ride ? '✖ Cancelar carrera' : '🧍 Buscar pasajero';
+      if (fare.textContent !== label) fare.textContent = label;
+      beacon.visible = !!ride && zone === 'city' && !inside;
+      if (!ride || paused) return;
+      beacon.position.set(ride.x, 12, ride.z);
+      if (driving && activeVeh.cvId === ride.veh && Math.hypot(activeVeh.mesh.position.x - ride.x, activeVeh.mesh.position.z - ride.z) < 7) {
+        state.money += ride.pay; toast(`✅ Pasajero entregado: +$${ride.pay}`); sfx('ach'); vib(50); ride = null; updateHUD();
+      }
+    }
+    requestAnimationFrame(loop48);
+    window.__cvV48 = { places, fleet };
+  })();
+
+
+  // ================= v49: panel de datos plegable =================
+  (function () {
+    const hud = document.getElementById('hud');
+    const css = document.createElement('style');
+    css.textContent = `
+      #hud { pointer-events: auto; touch-action: none; }
+      #hud.v49min { overflow: hidden; box-sizing: border-box; width: 112px; min-width: 0; padding: 7px 6px 0 !important; font-size: 11px; white-space: normal; line-height: 16px; }
+      #v49bar { position: fixed; z-index: 46; display: none; height: 28px; border: 0; padding: 0; background: transparent; touch-action: none; cursor: pointer; }
+      #v49bar i { display: block; width: 56px; height: 7px; margin: 4px auto 0; border-radius: 4px; background: #ffd54f; box-shadow: 0 0 4px #000; }`;
+    document.head.appendChild(css);
+    const bar = document.createElement('button'); bar.id = 'v49bar'; bar.innerHTML = '<i></i>';
+    bar.setAttribute('aria-label', 'Mostrar u ocultar datos'); document.body.appendChild(bar);
+
+    // altura que deja ver solo la primera línea (el nombre del juego y la zona)
+    function place() {
+      const min = !!SET.hudMin;
+      hud.classList.toggle('v49min', min);
+      hud.style.height = min ? '40px' : ''; // 2 líneas + márgenes
+      const r = hud.getBoundingClientRect();
+      const show = started && r.width > 0 && getComputedStyle(hud).visibility !== 'hidden';
+      bar.style.display = show ? 'block' : 'none';
+      bar.style.left = r.left + 'px'; bar.style.width = r.width + 'px'; bar.style.top = (r.bottom - 2) + 'px';
+    }
+    const set = min => { SET.hudMin = min; saveSet(); place(); };
+
+    // deslizar hacia arriba pliega, hacia abajo despliega; un toque en la barra alterna
+    for (const el of [hud, bar]) {
+      let y0 = null, moved = false;
+      el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); y0 = e.clientY; moved = false; try { el.setPointerCapture(e.pointerId); } catch (er) {} });
+      el.addEventListener('pointermove', e => {
+        if (y0 === null) return;
+        const dy = e.clientY - y0;
+        if (Math.abs(dy) > 18) { moved = true; set(dy < 0); y0 = e.clientY; }
+      });
+      el.addEventListener('pointerup', () => { if (y0 !== null && !moved && el === bar) set(!SET.hudMin); y0 = null; });
+      el.addEventListener('pointercancel', () => { y0 = null; });
+    }
+    setInterval(place, 300);
+    window.addEventListener('resize', place);
+  })();
+
+
+  // =====================================================================
+  // ================= MODS v50: 10 mejoras gráficas =====================
+  // =====================================================================
+  (function () {
+    const glowTex = (inner, outer) => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const g = cv.getContext('2d'), gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+      gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(cv);
+    };
+    const soft = glowTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    const glowMat = (color, extra) => new THREE.MeshBasicMaterial(Object.assign({ map: soft, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }, extra));
+    let day = 1;
+
+    // 1. Sombras en alta definición (la nitidez sube en applyQuality)
+    function shadowsHD() {
+      const n = SET.quality >= 3 ? 2048 : 1024;
+      if (sun.shadow.mapSize.x === n) return;
+      sun.shadow.mapSize.set(n, n);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+
+    // 2. Cielo degradado
+    const skyU = { top: { value: new THREE.Color(0x2f80d8) }, hor: { value: new THREE.Color(0x7ec8f2) } };
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(390, 24, 16), new THREE.ShaderMaterial({
+      uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 hor; varying float h; void main(){ gl_FragColor = vec4(mix(hor, top, smoothstep(0.0, 0.45, h)), 1.0); }'
+    }));
+    dome.renderOrder = -10; dome.frustumCulled = false; scene.add(dome);
+    const deep = new THREE.Color(0x1565c0);
+
+    // 3. Nubes que se mueven
+    const clouds = [], cloudSky = new THREE.Group(); scene.add(cloudSky);
+    const cloudM = new THREE.SpriteMaterial({ map: soft, color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false, fog: false });
+    for (let i = 0; i < 14; i++) {
+      const c = new THREE.Group(), a = i / 14 * Math.PI * 2, r = 210 + (i % 4) * 35;
+      for (let k = 0; k < 5; k++) {
+        const sp = new THREE.Sprite(cloudM), sz = 34 - Math.abs(k - 2) * 7;
+        sp.scale.set(sz * 1.3, sz * 0.8, 1); sp.position.set((k - 2) * 13, (k % 2) * 4, 0); c.add(sp);
+      }
+      clouds.push({ c, a, r, y: 30 + (i * 17) % 70 }); cloudSky.add(c);
+    }
+
+    // 5. Texturas: hierba, asfalto y losas en las aceras (ruido calculado en el propio material)
+    const textured = (m, kind) => {
+      m.onBeforeCompile = sh => {
+        sh.vertexShader = 'varying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\n vec4 wp = vec4(transformed, 1.0);\n #ifdef USE_INSTANCING\n wp = instanceMatrix * wp;\n #endif\n vW = (modelMatrix * wp).xyz;');
+        const code = {
+          grass: 'float n = vn(vW.xz*0.22)*0.6 + vn(vW.xz*2.3)*0.4; diffuseColor.rgb *= 0.74 + 0.52*n; diffuseColor.r *= 1.0 + 0.25*vn(vW.xz*0.07);',
+          road: 'float n = vn(vW.xz*5.0)*0.6 + vn(vW.xz*0.35)*0.4; diffuseColor.rgb *= 0.82 + 0.36*n;',
+          walk: 'vec2 t = fract(vW.xz/1.5); float j = step(0.035, t.x)*step(0.035, t.y); diffuseColor.rgb *= (0.86 + 0.2*hs(floor(vW.xz/1.5))) * mix(0.8, 1.0, j);'
+        }[kind];
+        sh.fragmentShader = 'varying vec3 vW;\nfloat hs(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }\nfloat vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hs(i), hs(i+vec2(1,0)), f.x), mix(hs(i+vec2(0,1)), hs(i+vec2(1,1)), f.x), f.y); }\n'
+          + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + code);
+      };
+      m.customProgramCacheKey = () => 'v50' + kind;
+      m.needsUpdate = true;
+    };
+    for (const key in matCache) {
+      const c = +key.split('_')[0];
+      if (c === 0x63b35c || c === 0x55a14f || c === 0x43a047) textured(matCache[key], 'grass');
+      else if (c === 0x373c44) textured(matCache[key], 'road');
+      else if (c === 0xcfd8dc) textured(matCache[key], 'walk');
+    }
+
+    // 6. Luz de las farolas sobre la calle de noche
+    const lamps = window.__cvLamps || [];
+    const poolM = glowMat(0xffd27a, { opacity: 0 }), haloM = new THREE.PointsMaterial({ map: soft, color: 0xfff0b0, size: 3.6, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const night = new THREE.Group(); scene.add(night);
+    if (lamps.length) {
+      const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(11, 11), poolM, lamps.length), d = new THREE.Object3D(), pts = [];
+      lamps.forEach(([x, z], i) => { d.position.set(x, 0.16, z); d.rotation.x = -Math.PI / 2; d.updateMatrix(); pools.setMatrixAt(i, d.matrix); pts.push(x, 4.5, z); });
+      pools.frustumCulled = false;
+      const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      const halos = new THREE.Points(hg, haloM); halos.frustumCulled = false;
+      night.add(pools, halos);
+    }
+
+    // 7. Faros de los carros de noche
+    const beamM = glowMat(0xfff2c0, { opacity: 0 }), tailM = glowMat(0xff2020, { opacity: 0 });
+    const lights = [];
+    const headlights = g => {
+      const l = new THREE.Group();
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 9), beamM); beam.rotation.x = -Math.PI / 2; beam.position.set(0, 0.2, 6.2);
+      const tail = new THREE.Mesh(new THREE.PlaneGeometry(3, 2), tailM); tail.rotation.x = -Math.PI / 2; tail.position.set(0, 0.2, -2.8);
+      l.add(beam, tail); g.add(l); lights.push(l);
+    };
+    [redCar.mesh].concat(window.__cvTraffic || [], window.__cvV48 ? Object.values(window.__cvV48.fleet).map(v => v.mesh) : []).forEach(headlights);
+
+    // 8. Silueta de tu personaje cuando un edificio lo tapa
+    const ghostM = new THREE.MeshBasicMaterial({ color: 0x40e0ff, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false });
+    const meshes = []; player.traverse(o => { if (o.isMesh) meshes.push(o); });
+    for (const m of meshes) {
+      const gh = new THREE.Mesh(m.geometry, ghostM); gh.renderOrder = 1; gh.castShadow = false;
+      m.renderOrder = 2; m.add(gh);
+    }
+
+    // 9. Polvo al correr y llamas con el turbo
+    const puffs = [];
+    for (let i = 0; i < 28; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, transparent: true, opacity: 0, depthWrite: false }));
+      sp.visible = false; scene.add(sp); puffs.push({ sp, life: 0 });
+    }
+    const puff = (x, y, z, color, size, life) => {
+      const p = puffs.find(p => p.life <= 0); if (!p) return;
+      p.life = p.max = life; p.size = size; p.sp.visible = true; p.sp.position.set(x, y, z); p.sp.material.color.setHex(color);
+    };
+    const lastPos = new THREE.Vector3(); let puffT = 0;
+
+    // 10. Pájaros de día y cocuyos de noche
+    const birds = [], birdM = new THREE.MeshBasicMaterial({ color: 0x263238, side: THREE.DoubleSide });
+    const wing = s => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.25, 0, 0, -0.25, s * 1.1, 0, -0.1], 3)); return new THREE.Mesh(g, birdM); };
+    for (let i = 0; i < 9; i++) {
+      const b = new THREE.Group(), l = wing(-1), r = wing(1); b.add(l, r); scene.add(b);
+      birds.push({ b, l, r, a: i * 0.22 + (i > 4 ? 3 : 0), rad: 16 + i % 4 * 3, y: 11 + i % 3 });
+    }
+    const fN = 60, fBase = [], fPos = new Float32Array(fN * 3);
+    for (let i = 0; i < fN; i++) fBase.push([(Math.random() - 0.5) * 44, 0.6 + Math.random() * 3, (Math.random() - 0.5) * 44, Math.random() * 6.28]);
+    const fGeo = new THREE.BufferGeometry(); fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3));
+    const fM = new THREE.PointsMaterial({ map: soft, color: 0xd4ff4f, size: 0.55, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const flies = new THREE.Points(fGeo, fM); flies.frustumCulled = false; scene.add(flies);
+
+    // 4. Luz dorada al amanecer y al atardecer
+    const noon = new THREE.Color(0xfff1d6), gold = new THREE.Color(0xff9a4a);
+    renderer.toneMappingExposure = 1.14;
+    const _ul = updateLighting;
+    updateLighting = function (px, pz) {
+      _ul.apply(this, arguments);
+      day = inside ? 1 : dayFactor(state.clock / 60);
+      const h = state.clock / 60;
+      const dusk = inside ? 0 : Math.max(0, 1 - Math.min(Math.abs(h - 6.5), Math.abs(h - 18.5)) / 1.8);
+      sun.color.copy(noon).lerp(gold, dusk);
+      if (!inside) sun.intensity = Math.max(sun.intensity, 0.5 * dusk) * 1.08;
+    };
+
+    let prev = performance.now(), t = 0;
+    function loop50(now) {
+      requestAnimationFrame(loop50);
+      const dt = Math.min((now - prev) / 1000, 0.1); prev = now; t += dt;
+      const p = driving && activeVeh ? activeVeh.mesh.position : player.position;
+      const out = !inside, dark = out ? Math.max(0, Math.min(1, (1 - day) * 1.3)) : 0;
+      shadowsHD();
+
+      dome.visible = cloudSky.visible = out;
+      dome.position.set(p.x, 0, p.z); cloudSky.position.set(p.x, 0, p.z);
+      skyU.hor.value.copy(scene.background);
+      skyU.top.value.copy(scene.background).lerp(deep, 0.65 * day).multiplyScalar(0.55 + 0.45 * day);
+      for (const c of clouds) { c.a += dt * 0.006; c.c.position.set(Math.cos(c.a) * c.r, c.y, Math.sin(c.a) * c.r); }
+      cloudM.color.setScalar(0.3 + 0.7 * day); cloudM.opacity = 0.3 + 0.45 * day;
+
+      night.visible = out && dark > 0.02 && zone === 'city';
+      poolM.opacity = dark * 0.5; haloM.opacity = dark * 0.85;
+      beamM.opacity = dark * 0.45; tailM.opacity = dark * 0.6;
+      for (const l of lights) l.visible = out && dark > 0.1;
+      ghostM.visible = !driving;
+
+      const moved = Math.hypot(p.x - lastPos.x, p.z - lastPos.z); lastPos.copy(p);
+      puffT -= dt;
+      if (!paused && out && puffT <= 0 && moved < 3 && moved / Math.max(dt, 0.001) > 6) {
+        puffT = 0.06;
+        const yw = driving ? activeVeh.mesh.rotation.y : player.rotation.y, back = driving ? 2.8 : 0.5;
+        const bx = p.x - Math.sin(yw) * back, bz = p.z - Math.cos(yw) * back;
+        if (driving && turboT > 0) puff(bx, 0.6, bz, Math.random() < 0.5 ? 0xff6d00 : 0xffd600, 1.6, 0.35);
+        else puff(bx, 0.3, bz, 0xc9bba3, driving ? 1.3 : 0.7, 0.6);
+      }
+      for (const q of puffs) {
+        if (q.life <= 0) continue;
+        q.life -= dt;
+        const k = Math.max(0, q.life / q.max), sz = q.size * (1.8 - k);
+        q.sp.scale.set(sz, sz, 1); q.sp.position.y += dt * 0.8; q.sp.material.opacity = k * 0.7;
+        if (q.life <= 0) q.sp.visible = false;
+      }
+
+      for (const b of birds) {
+        b.b.visible = out && day > 0.6 && zone !== 'stadium';
+        b.a += dt * 0.22;
+        b.b.position.set(p.x + Math.cos(b.a) * b.rad, b.y + Math.sin(t + b.a * 3), p.z + Math.sin(b.a) * b.rad);
+        b.b.rotation.y = -b.a;
+        const f = Math.sin(t * 9 + b.rad) * 0.55; b.l.rotation.z = -f; b.r.rotation.z = f;
+      }
+      flies.visible = out && dark > 0.4;
+      if (flies.visible) {
+        fM.opacity = dark * 0.9;
+        const cx = Math.round(p.x / 22) * 22, cz = Math.round(p.z / 22) * 22;
+        fBase.forEach((f, i) => { fPos[i * 3] = cx + f[0] + Math.sin(t * 0.7 + f[3]); fPos[i * 3 + 1] = f[1] + Math.sin(t * 1.3 + f[3]) * 0.4; fPos[i * 3 + 2] = cz + f[2] + Math.cos(t * 0.5 + f[3]); });
+        fGeo.attributes.position.needsUpdate = true;
+      }
+    }
+    requestAnimationFrame(loop50);
+    applyQuality();
   })();
 
   updateHUD();

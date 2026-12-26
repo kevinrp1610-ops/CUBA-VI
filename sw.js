@@ -1,4 +1,4 @@
-const CACHE = 'cuba-vi-v46';
+const CACHE = 'cuba-vi-v49';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
@@ -11,7 +11,17 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(e.request, { ignoreSearch: true });
     const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });
-    if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+    if (hit) {
+      // Si el juego publicado cambió, avisa a la pantalla abierta
+      const old = hit.headers.get('etag');
+      e.waitUntil(net.then(async r => {
+        const tag = r.headers.get('etag');
+        if (e.request.mode !== 'navigate' || !r.ok || !old || !tag || old === tag) return;
+        await new Promise(done => setTimeout(done, 5000));
+        (await self.clients.matchAll({ type: 'window' })).forEach(w => w.postMessage('nueva-version'));
+      }).catch(() => {}));
+      return hit;
+    }
     return net;
   }));
 });
