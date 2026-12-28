@@ -6395,7 +6395,7 @@ const WATER_Y = -0.3;
         if (moving) {
           const mag = Math.min(1, len);
           const ux = wx / len, uz = wz / len;
-          const speed = (crouchOn ? 3.8 : (running ? 15 : 8.5)) * (1 - 0.45 * swimAmt);
+          const speed = (crouchOn ? 3.8 : (running ? 15 : 8.5)) * (1 - 0.45 * swimAmt) * (window.__cvSkate && !inside && zone === 'city' ? 1.7 : 1);
           const nx = player.position.x + ux * speed * mag * dt;
           const nz = player.position.z + uz * speed * mag * dt;
           if (!blockedAt(nx, player.position.z)) player.position.x = nx;
@@ -6866,7 +6866,7 @@ const WATER_Y = -0.3;
         `<div class="cv-sm" style="margin-top:10px">${T('import')}</div><textarea id="cvImp"></textarea>` + B('import', '⬇️ ' + T('import')) +
         B('newgame', '🗑️ ' + (newGameArmed ? T('sure') : T('newgame'))) + B('v:main', T('back'));
     } else if (view === 'credits') {
-      h = H('ℹ️ Cuba VI') + `<div class="cv-li">Cuba VI (beta) · v57</div><div class="cv-li">Three.js r128</div><div class="cv-li">${SET.lang === 'en' ? 'Music and sound effects are generated in-game.' : 'La música y los efectos se generan dentro del juego.'}</div>` + B('v:main', T('back'));
+      h = H('ℹ️ Cuba VI') + `<div class="cv-li">Cuba VI (beta) · v58</div><div class="cv-li">Three.js r128</div><div class="cv-li">${SET.lang === 'en' ? 'Music and sound effects are generated in-game.' : 'La música y los efectos se generan dentro del juego.'}</div>` + B('v:main', T('back'));
     }
     menu.innerHTML = `<div class="cv-card">${h}</div>`;
   }
@@ -6953,7 +6953,7 @@ const WATER_Y = -0.3;
     const row = document.createElement('div'); row.className = 'cv-startrow';
     row.innerHTML = '<button data-s="set">⚙️ Ajustes</button><button data-s="cred">ℹ️ Créditos</button><button data-s="new">🗑️ Nuevo juego</button><button data-s="fs">⛶ Pantalla completa</button>';
     startEl.appendChild(row);
-    const ver = document.createElement('p'); ver.style.cssText = 'font-size:12px;color:#90a4ae;margin-top:8px'; ver.textContent = 'Cuba VI (beta) · v57'; startEl.appendChild(ver);
+    const ver = document.createElement('p'); ver.style.cssText = 'font-size:12px;color:#90a4ae;margin-top:8px'; ver.textContent = 'Cuba VI (beta) · v58'; startEl.appendChild(ver);
     row.addEventListener('click', e => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       const s = b.dataset.s;
@@ -9721,6 +9721,378 @@ const WATER_Y = -0.3;
     }
     requestAnimationFrame(loop57);
     window.__cvV57 = { mounted: () => mounted, ride };
+  })();
+
+  // =====================================================================
+  // ======================= MODS v58: 20 mejoras ========================
+  // =====================================================================
+  (function () {
+    const UI = window.__cvUI, HUB = window.__cvHUB;
+    const lm = c => new THREE.MeshLambertMaterial({ color: c });
+    const basic = (c, o) => new THREE.MeshBasicMaterial(Object.assign({ color: c }, o));
+    const put = (geo, m, x, y, z, parent) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; (parent || scene).add(o); return o; };
+    const bx = (w, h, d, c, x, y, z, p) => put(new THREE.BoxGeometry(w, h, d), lm(c), x, y, z, p);
+    const cy = (a, b, h, c, x, y, z, p, n) => put(new THREE.CylinderGeometry(a, b, h, n || 10), lm(c), x, y, z, p);
+    const ball = (r, c, x, y, z, p) => put(new THREE.SphereGeometry(r, 10, 8), lm(c), x, y, z, p);
+    const emoji = (ch, size) => {
+      const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.font = '48px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 32, 36);
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); s.scale.set(size, size, 1); return s;
+    };
+    const once = key => { state.v58 = state.v58 || {}; if (state.v58[key] === state.day) return false; state.v58[key] = state.day; return true; };
+    const done = key => !!(state.v58 && state.v58[key] === state.day);
+    const earn = (n, msg) => { state.money += n; sfx('cash'); toast(`${msg} +$${n}`); updateHUD(); };
+    const eat = n => { state.hunger = Math.min(100, (state.hunger || 0) + n); updateHUD(); };
+    const rest = n => { state.energy = Math.max(state.energy, Math.min(100, state.energy + n)); updateHUD(); };
+    const spend = n => { if (state.money < n) { toast('No te alcanza el dinero.'); sfx('err'); return false; } state.money -= n; sfx('spend'); updateHUD(); return true; };
+    const city = () => zone === 'city' && !inside;
+    const dist = (x, z) => Math.hypot(player.position.x - x, player.position.z - z);
+    // busca un punto libre (sin calle ni paredes) cerca de donde se pide
+    const free = (x, z) => {
+      for (let r = 0; r < 30; r += 1.5) for (let a = 0; a < 6.28; a += 0.5) {
+        const nx = x + Math.cos(a) * r, nz = z + Math.sin(a) * r;
+        if (!isOnRoad(nx, nz, 1.5) && !blockedAt(nx, nz, 1.3)) return [nx, nz];
+      }
+      return [x, z];
+    };
+    const cityFree = (x, z) => { const k = zone, i = inside; zone = 'city'; inside = null; const p = free(x, z); zone = k; inside = i; return p; };
+    const note = (f, d, type, vol, when) => { if (AC && SET.sfx > 0) tone(f, AC.currentTime + (when || 0), d, type, vol, sfxG); };
+    const thud = (d, vol, f) => { if (AC && SET.sfx > 0) noiseHit(AC.currentTime, d, vol, sfxG, f); };
+
+    // ---------- 3. gestos · 4. papalote · 5. patineta ----------
+    let emote = null, emoteT = 0, kiteOn = false, skate = false;
+    const setEmote = (e, secs) => { emote = e; emoteT = secs; skate = false; window.__cvSkate = false; };
+    function openGestos() {
+      UI.showPanel(() => UI.h2('🕺 Gestos') + UI.pb('g', '💃 Bailar', '', 'dance') + UI.pb('g', '👋 Saludar', '', 'wave') + UI.pb('g', '🪑 Sentarse', '', 'sit'),
+        (a, v) => { if (a !== 'g') return; UI.closePanel(); if (driving) return toast('Primero bájate del vehículo.'); setEmote(v, v === 'sit' ? 30 : 6); });
+    }
+    const kite = new THREE.Group(); scene.add(kite);
+    { const sh = new THREE.Shape(); sh.moveTo(0, 0.9); sh.lineTo(0.65, 0.1); sh.lineTo(0, -0.8); sh.lineTo(-0.65, 0.1); sh.closePath();
+      put(new THREE.ShapeGeometry(sh), basic(0xe53935, { side: THREE.DoubleSide }), 0, 0, 0, kite);
+      put(new THREE.PlaneGeometry(0.1, 1.7), basic(0xffd54f, { side: THREE.DoubleSide }), 0, 0.05, 0.02, kite);
+      for (let i = 1; i < 6; i++) put(new THREE.PlaneGeometry(0.22, 0.14), basic(i % 2 ? 0x1e88e5 : 0xffffff, { side: THREE.DoubleSide }), 0, -0.8 - i * 0.3, 0, kite); }
+    const strG = new THREE.BufferGeometry(); strG.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+    const str = new THREE.Line(strG, new THREE.LineBasicMaterial({ color: 0xffffff })); str.frustumCulled = false; scene.add(str);
+    const board = new THREE.Group(); scene.add(board);
+    bx(0.5, 0.08, 1.5, 0xff7043, 0, 0.17, 0, board);
+    for (const z of [-0.5, 0.5]) for (const x of [-0.2, 0.2]) { const w = cy(0.09, 0.09, 0.1, 0x212121, x, 0.09, z, board); w.rotation.z = Math.PI / 2; }
+
+    // ---------- 18. accesorios ----------
+    const hats = { guano: new THREE.Group(), gorra: new THREE.Group(), gafas: new THREE.Group() };
+    cy(0.62, 0.62, 0.06, 0xe6c27a, 0, 0.27, 0, hats.guano, 18); cy(0.26, 0.33, 0.3, 0xe6c27a, 0, 0.43, 0, hats.guano, 14); cy(0.335, 0.34, 0.07, 0x8d2f23, 0, 0.33, 0, hats.guano, 14);
+    cy(0.3, 0.34, 0.2, 0x1565c0, 0, 0.34, 0, hats.gorra, 14); bx(0.34, 0.04, 0.3, 0x0d47a1, 0, 0.27, 0.4, hats.gorra);
+    for (const x of [-0.13, 0.13]) bx(0.19, 0.11, 0.05, 0x111111, x, 0.04, 0.31, hats.gafas);
+    bx(0.1, 0.03, 0.05, 0x111111, 0, 0.06, 0.31, hats.gafas);
+    Object.values(hats).forEach(h => P.head.add(h));
+    const PRICE = { guano: 25, gorra: 20, gafas: 15 }, NAMES = { guano: '👒 Sombrero de guano', gorra: '🧢 Gorra', gafas: '🕶️ Gafas de sol' };
+    const acc = () => (state.acc = state.acc || { own: {}, on: {} });
+    const showAcc = () => { for (const k in hats) hats[k].visible = !!acc().on[k]; if (window.__cvGhost) window.__cvGhost(); };
+    showAcc();
+    function openAcc() {
+      UI.showPanel(() => UI.h2('👒 Accesorios') + Object.keys(hats).map(k => UI.pb('acc', `${NAMES[k]} · ${acc().own[k] ? (acc().on[k] ? 'Quitar' : 'Poner') : '$' + PRICE[k]}`, '', k)).join(''),
+        (a, k) => {
+          if (a !== 'acc') return; const s = acc();
+          if (!s.own[k]) { if (!spend(PRICE[k])) return; s.own[k] = true; s.on[k] = false; }
+          s.on[k] = !s.on[k]; if (s.on[k] && k !== 'gafas') s.on[k === 'guano' ? 'gorra' : 'guano'] = false; showAcc();
+        });
+    }
+
+    // ---------- 8. trivia · 20. agenda ----------
+    const QS = [['¿Cuál es la capital de Cuba?', ['Santiago de Cuba', 'La Habana', 'Camagüey'], 1], ['¿Cuál es la flor nacional?', ['La mariposa', 'La rosa', 'El girasol'], 0],
+      ['¿Cuál es el ave nacional?', ['El sinsonte', 'La cotorra', 'El tocororo'], 2], ['¿Cuál es el árbol nacional?', ['La ceiba', 'La palma real', 'El mango'], 1],
+      ['¿En qué provincia está Viñales?', ['Pinar del Río', 'Matanzas', 'Holguín'], 0], ['¿Cuál es el pico más alto de Cuba?', ['Gran Piedra', 'Pico Turquino', 'Pan de Matanzas'], 1],
+      ['¿Cuál es el río más largo de Cuba?', ['El Almendares', 'El Toa', 'El Cauto'], 2], ['¿Qué se hace con las hojas de la vega?', ['Tabacos', 'Azúcar', 'Café'], 0],
+      ['¿De qué planta sale el guarapo?', ['La piña', 'La caña de azúcar', 'El coco'], 1]];
+    function openTrivia() {
+      if (done('trivia')) return toast('❓ Ya jugaste la trivia hoy. Vuelve mañana.');
+      let i = 0, ok = 0; const start = (state.day * 3) % QS.length;
+      const q = () => QS[(start + i) % QS.length];
+      UI.showPanel(() => UI.h2(`❓ Trivia de Cuba · ${i + 1}/3`) + `<div class="cv-li">${q()[0]}</div>` + q()[1].map((t, k) => UI.pb('t', t, '', k)).join(''),
+        (a, v) => {
+          if (a !== 't') return; once('trivia');
+          if (+v === q()[2]) { ok++; sfx('cash'); toast('✅ ¡Correcto!'); } else { sfx('err'); toast(`❌ Era: ${q()[1][q()[2]]}`); }
+          if (++i >= 3) { i = 2; UI.closePanel(); setTimeout(() => ok ? earn(ok * 20, `❓ Acertaste ${ok}/3`) : toast('❓ Esta vez 0/3. ¡Mañana la sacas!'), 900); }
+        });
+    }
+    function openAgenda() {
+      const li = (t, d) => `<div class="cv-li"><b>${t}</b><br><span class="cv-sm">${d}</span></div>`, ck = k => done(k) ? '✅ hecho hoy' : '⭐ disponible';
+      UI.showPanel(() => UI.h2(`📅 Agenda · Día ${state.day}`) + li('🥁 Conga', 'En la rotonda del centro, de 4 pm a 12 am') + li('💥 Cañonazo', 'Todas las noches a las 9 pm')
+        + li('❓ Trivia', ck('trivia')) + li('🪙 Fuente de los deseos', ck('fuente')) + li('🥁 Bailar en la conga (premio)', ck('conga')), () => {});
+    }
+    HUB.push(['gestos', '🕺', 'Gestos', openGestos],
+      ['kite', '🪁', 'Papalote', () => { kiteOn = !kiteOn; toast(kiteOn ? '🪁 ¡A empinar el papalote!' : 'Guardaste el papalote.'); }],
+      ['skate', '🛹', 'Patineta', () => { if (!city() || driving) return toast('La patineta es para las calles de la ciudad.'); skate = !skate; window.__cvSkate = skate; emote = null; toast(skate ? '🛹 ¡A rodar!' : 'Guardaste la patineta.'); }],
+      ['acc', '👒', 'Accesorios', openAcc], ['trivia', '❓', 'Trivia', openTrivia], ['agenda', '📅', 'Agenda', openAgenda]);
+
+    // ---------- 1. conga ----------
+    const conga = new THREE.Group(); scene.add(conga);
+    const dancers = [0xff1744, 0xffea00, 0x00e676, 0x00b0ff, 0xd500f9, 0xff9100].map((c, i) => {
+      const d = makeChar(c, 0xffffff, 0x212121, [0xf1c27d, 0x8d5524, 0xc68642][i % 3]); conga.add(d.g);
+      if (i % 2 === 0) { const drum = cy(0.3, 0.22, 0.6, 0x8d5524, 0, 1.25, 0.55, d.g); cy(0.31, 0.31, 0.05, 0xfff3e0, 0, 0.32, 0, drum); }
+      else cy(0.62, 0.62, 0.06, 0xe6c27a, 0, 0.27, 0, d.head, 14);
+      return d;
+    });
+    const notes = [0, 1, 2].map(() => { const s = emoji('🎵', 0.8); conga.add(s); return s; });
+    let beat = 0, beatT = 0;
+
+    // ---------- 2. cañonazo ----------
+    const flash = document.createElement('div'); flash.style.cssText = 'position:fixed;inset:0;background:#ffd9a0;opacity:0;pointer-events:none;z-index:8;'; document.body.appendChild(flash);
+    let lastClock = state.clock % 1440;
+    const boom = () => {
+      thud(1.4, 1, 180); note(55, 1.2, 'sawtooth', 0.25); vib(400);
+      flash.style.transition = 'none'; flash.style.opacity = 0.75; setTimeout(() => { flash.style.transition = 'opacity 1.2s'; flash.style.opacity = 0; }, 80);
+      toast('💥 ¡Las nueve! Sonó el cañonazo.');
+    };
+
+    // ---------- 6. pelota de fútbol con portería ----------
+    const [gx, gz] = (() => {                                    // cancha: un claro fuera de la glorieta
+      let best = null, bs = 1e9;
+      for (let x = 17; x <= 49; x++) for (let z = -49; z <= -24; z++) {
+        if (Math.abs(x - 33) < 11 && z > -44 && z < -22) continue;
+        let ok = true;
+        for (let dx = -2; dx <= 2 && ok; dx++) for (let dz = -1; dz <= 7 && ok; dz++) if (blockedAt(x + dx, z + dz, 0.45)) ok = false;
+        const sc = Math.abs(x - 42) + Math.abs(z + 24);
+        if (ok && sc < bs) { bs = sc; best = [x, z]; }
+      }
+      return best || cityFree(33, -24);
+    })();
+    const soccer = ball(0.38, 0xffffff, gx, 0.38, gz + 4);
+    for (let i = 0; i < 8; i++) { const a = i * 0.785; ball(0.11, 0x111111, Math.cos(a) * 0.3, (i % 3 - 1) * 0.17, Math.sin(a) * 0.3, soccer); }
+    const goal = new THREE.Group(); goal.position.set(gx, 0, gz); scene.add(goal);
+    for (const x of [-1.7, 1.7]) cy(0.08, 0.08, 1.9, 0xffffff, x, 0.95, 0, goal);
+    bx(3.5, 0.14, 0.14, 0xffffff, 0, 1.9, 0, goal);
+    let vx = 0, vz = 0, goals = 0, goalDay = 0, ballWait = 0;
+
+    // ---------- 7. manisero ----------
+    const seller = makeChar(0xfdfdfd, 0x37474f, 0x9e9e9e, 0x8d5524); scene.add(seller.g);
+    cy(0.62, 0.62, 0.06, 0xe6c27a, 0, 0.27, 0, seller.head, 14); cy(0.26, 0.33, 0.3, 0xe6c27a, 0, 0.43, 0, seller.head, 12);
+    for (let i = 0; i < 7; i++) { const c = put(new THREE.ConeGeometry(0.09, 0.4, 6), lm(0xfff8e1), 0.55 + (i % 3) * 0.12, 1.35, 0.25 + Math.floor(i / 3) * 0.13, seller.g); c.rotation.x = Math.PI; }
+    const route = [[14, -12], [30, -12], [46, -12], [30, -12]].map(p => cityFree(p[0], p[1]));
+    seller.g.position.set(route[0][0], 0, route[0][1]);
+    let leg = 1, shout = 6;
+
+    // ---------- 11. gatos ----------
+    const cats = [[42, -28], [-17, 16], [22, 52], [-18, -17]].map((s, i) => {
+      const [x, z] = cityFree(s[0], s[1]), g = new THREE.Group(), c = [0xf4a640, 0x3a3a3a, 0xeeeeee, 0x9e7b5a][i]; g.position.set(x, 0, z); g.rotation.y = i * 1.7; scene.add(g);
+      const b = ball(0.28, c, 0, 0.28, 0, g); b.scale.set(0.9, 0.9, 1.4);
+      ball(0.2, c, 0, 0.55, 0.38, g);
+      for (const e of [-0.11, 0.11]) put(new THREE.ConeGeometry(0.07, 0.16, 4), lm(c), e, 0.75, 0.38, g);
+      const tail = new THREE.Group(); tail.position.set(0, 0.35, -0.35); g.add(tail); cy(0.05, 0.06, 0.6, c, 0, 0.28, 0, tail);
+      const heart = emoji('❤️', 0.7); heart.position.set(0, 1.4, 0); heart.visible = false; g.add(heart);
+      return { g, tail, heart, x, z, love: 0 };
+    });
+
+    // ---------- 12. peatones que saludan ----------
+    const hello = npcs.map(n => { const s = emoji('👋', 0.8); s.position.y = 3.4; s.visible = false; n.g.add(s); return s; });
+
+    // ---------- 13. paraguas · 14. linterna ----------
+    const umbrella = new THREE.Group(); scene.add(umbrella);
+    put(new THREE.ConeGeometry(1.15, 0.5, 10, 1, true), new THREE.MeshLambertMaterial({ color: 0xd32f2f, side: THREE.DoubleSide }), 0, 3.55, 0, umbrella);
+    cy(0.03, 0.03, 1.7, 0x424242, 0.32, 2.6, 0.1, umbrella);
+    const torch = new THREE.PointLight(0xfff0c0, 0, 13, 2); scene.add(torch);
+    const beamTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 2, 32, 32, 32); r.addColorStop(0, 'rgba(255,240,180,.55)'); r.addColorStop(1, 'rgba(255,240,180,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+    const beamG = new THREE.PlaneGeometry(3.6, 5.5); beamG.rotateX(-Math.PI / 2);
+    const beam = new THREE.Mesh(beamG, basic(0xffffff, { map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(beam);
+
+    // ---------- 15. barco y gaviotas · 17. peces ----------
+    const boat = new THREE.Group(); scene.add(boat);
+    bx(2.2, 0.9, 5, 0x8d4a2a, 0, 0.45, 0, boat); bx(2.3, 0.2, 5.1, 0xffffff, 0, 0.95, 0, boat); cy(0.12, 0.12, 6, 0x5d4037, 0, 3.9, 0, boat);
+    { const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(3, 0); sh.lineTo(0, 4.6); sh.closePath(); const s = put(new THREE.ShapeGeometry(sh), basic(0xfafafa, { side: THREE.DoubleSide }), 0.02, 1.9, -0.1, boat); s.rotation.y = Math.PI / 2; }
+    const gulls = [0, 1, 2, 3, 4].map(i => { const g = new THREE.Group(), l = put(new THREE.BoxGeometry(0.9, 0.05, 0.28), basic(0xffffff), -0.45, 0, 0), r = put(l.geometry, l.material, 0.45, 0, 0), a = new THREE.Group(), b = new THREE.Group(); a.add(l); b.add(r); g.add(a, b); scene.add(g); return { g, a, b, i }; });
+    const fishes = [0, 1, 2, 3, 4, 5].map(i => { const g = new THREE.Group(), body = ball(0.24, 0xb0bec5, 0, 0, 0, g); body.scale.set(0.5, 0.8, 1.7); const t = put(new THREE.ConeGeometry(0.2, 0.3, 4), lm(0x78909c), 0, 0, -0.5, g); t.rotation.x = Math.PI / 2; scene.add(g); return { g, t: i * 0.7, x: 0, z: 0 }; });
+    let seaR = 1; for (let r = 0.6; r < 1.4; r += 0.005) if (terrainH(r) <= WATER_Y - 0.2) { seaR = r; break; }
+
+    // ---------- 16. letreros de neón ----------
+    const neons = [['HELADOS', '#ff4fd8', 15, 17], ['¡SABOR!', '#39f5ff', -16, -15], ['MÚSICA', '#ffe14f', -15, 15], ['CUBA VI', '#ff5a4f', 30, 58]].map(([t, col, x0, z0]) => {
+      const [x, z] = cityFree(x0, z0), c = document.createElement('canvas'); c.width = 512; c.height = 160; const g = c.getContext('2d');
+      g.fillStyle = '#10101c'; g.fillRect(0, 0, 512, 160); g.shadowColor = col; g.shadowBlur = 22; g.strokeStyle = col; g.lineWidth = 8; g.strokeRect(16, 16, 480, 128);
+      g.fillStyle = col; g.font = 'bold 76px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 256, 84); g.fillStyle = '#fff'; g.globalAlpha = 0.45; g.shadowBlur = 0; g.fillText(t, 256, 84);
+      const m = basic(0xffffff, { map: new THREE.CanvasTexture(c) });
+      const front = put(new THREE.PlaneGeometry(3.6, 1.12), m, x, 3.1, z), back = put(front.geometry, m, 0, 0, -0.04, front); back.rotation.y = Math.PI; cy(0.08, 0.1, 2.6, 0x37474f, x, 1.3, z);
+      return m;
+    });
+
+    // ---------- 19. matas de mango ----------
+    const mangoTree = (x, z, id, parent, ox, oz) => {
+      const g = new THREE.Group(); g.position.set(x - ox, 0, z - oz); (parent || scene).add(g);
+      cy(0.25, 0.35, 2.2, 0x6d4c41, 0, 1.1, 0, g);
+      const top = ball(1.5, 0x2e7d32, 0, 3.2, 0, g); top.scale.y = 0.8;
+      for (let i = 0; i < 9; i++) { const a = i * 2.4; ball(0.17, i % 3 ? 0xffb300 : 0xff7043, Math.cos(a) * 1.3, 2.6 + (i % 3) * 0.35, Math.sin(a) * 1.3, g); }
+      const fall = ball(0.2, 0xffb300, 0.9, 2.4, 0.9, g); fall.visible = false;
+      return { g, top, fall, x, z, id, shake: 0 };
+    };
+    const mangos = [[18, -46], [-19, 19], [-21, -20], [56, 18]].map((p, i) => { const [x, z] = cityFree(p[0], p[1]); return mangoTree(x, z, 'm' + i, scene, 0, 0); });
+    if (window.__cvV56) { const V = window.__cvV56.VAL; [[30, 8], [-12, 24]].forEach((p, i) => mangos.push(mangoTree(V.x + p[0], V.z + p[1], 'v' + i, window.__cvV56.valle, V.x, V.z))); }
+
+    // ---------- 10. castillo de arena ----------
+    let spot = null, spotMark = null; const castle = new THREE.Group(); scene.add(castle);
+    const beachSpot = () => {
+      if (spot || zone !== 'beach' || inside) return spot;
+      const [x, z] = free(ISL.x + 7, ISL.z + 30); spot = { x, z, y: groundY(x, z) };
+      spotMark = emoji('🏰', 1.2); spotMark.position.set(x, spot.y + 2.2, z); scene.add(spotMark); return spot;
+    };
+    const buildCastle = () => window.__cvUI.timingGame({ title: '🏰 Castillo de arena', btn: '¡Echar arena!', zone: 0.24, speed: 0.85, rounds: 5, onEnd: hits => {
+      while (castle.children.length) castle.remove(castle.children[0]);
+      castle.position.set(spot.x, spot.y, spot.z);
+      if (hits) bx(2, 0.5, 2, 0xe0bd73, 0, 0.25, 0, castle);
+      [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]].slice(0, hits - 1).forEach(([x, z]) => { cy(0.32, 0.38, 1.1, 0xd9b366, x, 0.55, z, castle); put(new THREE.ConeGeometry(0.4, 0.5, 8), lm(0xc99a4e), x, 1.35, z, castle); });
+      if (hits === 5) { cy(0.5, 0.6, 1.4, 0xe0bd73, 0, 0.9, 0, castle); cy(0.03, 0.03, 0.9, 0x5d4037, 0, 2, 0, castle); bx(0.55, 0.3, 0.04, 0xd32f2f, 0.28, 2.3, 0, castle); }
+      if (hits && once('castillo')) earn(hits * 8, `🏰 Los turistas aplauden tu castillo (${hits}/5):`); else toast(hits ? `🏰 ¡Lindo castillo! (${hits}/5)` : '🌊 Se te desmoronó. Prueba otra vez.');
+    } });
+
+    // ---------- 9. fuente de los deseos y acciones ----------
+    function wish() {
+      if (done('fuente')) return toast('⛲ Ya pediste tu deseo de hoy.');
+      if (!spend(1)) return; once('fuente'); sfx('step');
+      const r = Math.random();
+      if (r < 0.1) setTimeout(() => earn(100, '✨ ¡Deseo cumplido!'), 500);
+      else if (r < 0.6) setTimeout(() => earn(10 + Math.floor(Math.random() * 20), '✨ La suerte te sonríe:'), 500);
+      else { rest(20); toast('✨ Te sientes renovado: +20 de energía'); }
+    }
+    function action() {
+      if (emote) return null;
+      if (zone === 'city') {
+        if (conga.visible && dancers.some(d => dist(d.g.position.x, d.g.position.z) < 2.2)) return { text: '💃 Bailar en la conga', run: () => { setEmote('dance', 8); if (once('conga')) { rest(10); earn(15, '💃 ¡Qué sabor! Propina de la conga:'); } else toast('💃 ¡Azúcar!'); } };
+        if (dist(seller.g.position.x, seller.g.position.z) < 2.3) return { text: '🥜 Comprar maní ($3)', run: () => { if (spend(3)) { eat(18); toast('🥜 ¡Maní calentico! Se te quita el hambre'); } } };
+        const c = cats.find(c => dist(c.x, c.z) < 1.8);
+        if (c) return { text: '🐈 Acariciar al gato', run: () => { c.love = 3; note(700, 0.25, 'triangle', 0.1); note(520, 0.3, 'triangle', 0.1, 0.2); if (once('gato')) { rest(5); toast('🐈 Ronroneo… +5 de energía'); } else toast('🐈 Miau.'); } };
+        if (dist(0, 0) < 7.5) return { text: '⛲ Pedir un deseo ($1)', run: wish };
+      }
+      if (zone === 'beach') { const s = beachSpot(); if (s && dist(s.x, s.z) < 3) return { text: '🏰 Hacer un castillo de arena', run: buildCastle }; }
+      const m = mangos.find(m => dist(m.x, m.z) < 2.4 && (m.z < -500 ? zone === 'valle' : zone === 'city'));
+      if (m) return { text: '🥭 Sacudir la mata de mango', run: () => { if (!once(m.id)) return toast('🥭 No quedan maduros. Vuelve mañana.'); m.shake = 1.2; eat(20); sfx('step'); toast('🥭 ¡Cayó un mango dulcísimo! Te quitas el hambre'); } };
+      return null;
+    }
+    const _ca = currentAction;
+    currentAction = function () { return _ca.apply(this, arguments) || (!inside && !driving ? action() : null); };
+
+    // ---------- poses (solo cambian lo que se dibuja) ----------
+    let T = 0;
+    const _render = renderer.render;
+    renderer.render = function (sc, cam) {
+      if (sc !== scene || driving || (!emote && !skate)) return _render.call(this, sc, cam);
+      const parts = [P.legL, P.legR, P.armL, P.armR, P.body], keep = parts.map(p => [p.rotation.x, p.rotation.y, p.rotation.z]);
+      const y = player.position.y, ry = player.rotation.y;
+      if (emote === 'dance') {
+        const s = Math.sin(T * 9);
+        P.armL.rotation.z = -2.2 - s * 0.4; P.armR.rotation.z = 2.2 - s * 0.4; P.legL.rotation.x = Math.max(0, s) * 0.6; P.legR.rotation.x = Math.max(0, -s) * 0.6; P.body.rotation.z = s * 0.14;
+        player.position.y = y + Math.abs(s) * 0.18; player.rotation.y = ry + Math.sin(T * 2.2) * 0.8;
+      } else if (emote === 'wave') P.armR.rotation.z = 2.5 + Math.sin(T * 10) * 0.35;
+      else if (emote === 'sit') { player.position.y = y - 0.62; P.legL.rotation.x = P.legR.rotation.x = -1.5; P.armL.rotation.x = P.armR.rotation.x = -0.45; }
+      else { player.position.y = y + 0.2; P.legL.rotation.x = 0.25; P.legR.rotation.x = -0.2; P.armL.rotation.set(0, 0, -0.7); P.armR.rotation.set(0, 0, 0.7); }
+      player.updateMatrixWorld(true);
+      _render.call(this, sc, cam);
+      player.position.y = y; player.rotation.y = ry;
+      parts.forEach((p, i) => p.rotation.set(keep[i][0], keep[i][1], keep[i][2]));
+    };
+
+    let prev = performance.now(), last = { x: 0, z: 0 };
+    function loop58(now) {
+      requestAnimationFrame(loop58);
+      const dt = Math.min((now - prev) / 1000, 0.1); prev = now; T += dt;
+      if (!started) return;
+      const p = driving ? activeVeh.mesh.position : player.position, inC = city(), beach = zone === 'beach' && !inside;
+      const clock = state.clock % 1440, hour = clock / 60, night = hour >= 19 || hour < 6, rain = window.__cvWx ? window.__cvWx.rain : 0;
+
+      const moved = Math.hypot(player.position.x - last.x, player.position.z - last.z); last = { x: player.position.x, z: player.position.z };
+      if (emote) { emoteT -= dt; if (emoteT <= 0 || moved > 0.03 || driving) emote = null; }
+      if (skate && (!inC || driving)) { skate = false; window.__cvSkate = false; }
+      board.visible = skate; if (skate) { board.position.set(player.position.x, 0, player.position.z); board.rotation.y = player.rotation.y; }
+
+      kite.visible = str.visible = kiteOn && !inside && !driving;
+      if (kite.visible) {
+        kite.position.set(p.x + 2.2 + Math.sin(T * 1.3) * 0.9, player.position.y + 6 + Math.sin(T * 2.1) * 0.4, p.z - 4 + Math.cos(T * 0.9) * 0.6); kite.rotation.z = Math.sin(T * 1.7) * 0.22;
+        const a = strG.attributes.position.array; a.set([p.x + 0.4, player.position.y + 1.6, p.z, kite.position.x, kite.position.y - 0.4, kite.position.z]); strG.attributes.position.needsUpdate = true;
+      }
+
+      conga.visible = inC && hour >= 16;
+      if (conga.visible) {
+        dancers.forEach((d, i) => {
+          const a = T * 0.22 - i * 0.24, s = Math.sin(T * 8 + i);
+          d.g.position.set(Math.cos(a) * 9, Math.abs(s) * 0.18, Math.sin(a) * 9); d.g.rotation.y = -a;
+          d.legL.rotation.x = s * 0.5; d.legR.rotation.x = -s * 0.5; d.armL.rotation.x = d.armR.rotation.x = i % 2 ? -0.4 : -1.1 + s * 0.35; if (i % 2) { d.armL.rotation.z = -1.6 - s * 0.5; d.armR.rotation.z = 1.6 - s * 0.5; }
+        });
+        notes.forEach((n, i) => { const u = (T * 0.5 + i / 3) % 1, d = dancers[i * 2].g.position; n.position.set(d.x, 2.8 + u * 2, d.z); n.material.opacity = 1 - u; });
+        const near = Math.hypot(p.x, p.z);
+        beatT -= dt;
+        if (near < 35 && beatT <= 0 && !paused) { beatT = 0.22; const k = beat++ % 8; if (k !== 2 && k !== 5) thud(0.07, 0.35 * (1 - near / 40), k === 3 || k === 7 ? 420 : 200); }
+      }
+
+      if (lastClock < 1260 && clock >= 1260) boom();
+      lastClock = clock;
+
+      soccer.visible = goal.visible = inC;
+      if (inC) {
+        const s = soccer.position, dx = s.x - player.position.x, dz = s.z - player.position.z, d = Math.hypot(dx, dz);
+        if (!driving && d < 0.95 && d > 0.001 && moved > 0.01) { const f = moved / Math.max(dt, 0.02) * 1.25 + 4; vx = dx / d * f; vz = dz / d * f; thud(0.08, 0.5, 300); }
+        if (ballWait > 0) { ballWait -= dt; if (ballWait <= 0) s.set(gx, 0.38, gz + 4); }
+        else if (Math.abs(vx) + Math.abs(vz) > 0.05) {
+          const oz = s.z, nx = s.x + vx * dt, nz = s.z + vz * dt;
+          if (!blockedAt(nx, s.z, 0.35)) s.x = nx; else vx *= -0.7;
+          if (!blockedAt(s.x, nz, 0.35)) s.z = nz; else vz *= -0.7;
+          soccer.rotation.x += vz * dt * 2.4; soccer.rotation.z -= vx * dt * 2.4;
+          const fr = Math.pow(0.25, dt); vx *= fr; vz *= fr;
+          if (Math.abs(s.x - gx) < 1.6 && (oz - gz) * (s.z - gz) < 0) {
+            if (goalDay !== state.day) { goalDay = state.day; goals = 0; }
+            vx = vz = 0; ballWait = 1.5; sfx('ach'); if (goals++ < 5) earn(5, '⚽ ¡GOOOOL!'); else toast('⚽ ¡GOOOOL!');
+          }
+          if (Math.hypot(s.x - gx, s.z - gz) > 26) { s.set(gx, 0.38, gz + 4); vx = vz = 0; }
+        }
+      }
+
+      seller.g.visible = inC;
+      if (inC) {
+        const s = seller.g.position, t = route[leg], dx = t[0] - s.x, dz = t[1] - s.z, d = Math.hypot(dx, dz), stop = dist(s.x, s.z) < 3;
+        if (d < 0.3) leg = (leg + 1) % route.length;
+        else if (!stop) { s.x += dx / d * dt * 1.6; s.z += dz / d * dt * 1.6; seller.g.rotation.y = Math.atan2(dx, dz); }
+        seller.legL.rotation.x = stop ? 0 : Math.sin(T * 6) * 0.45; seller.legR.rotation.x = -seller.legL.rotation.x;
+        shout -= dt; if (shout <= 0 && dist(s.x, s.z) < 9) { shout = 25; toast('🥜 «¡Maníiii… manisero llegó!»'); }
+      }
+
+      cats.forEach((c, i) => { c.g.visible = inC; c.tail.rotation.x = -0.5 + Math.sin(T * 1.8 + i) * 0.35; c.tail.rotation.z = Math.sin(T * 1.3 + i) * 0.4; c.love = Math.max(0, c.love - dt); c.heart.visible = c.love > 0; c.heart.position.y = 1.2 + (3 - c.love) * 0.3; });
+
+      npcs.forEach((n, i) => {
+        const close = inC && Math.hypot(n.g.position.x - p.x, n.g.position.z - p.z) < 4.2;
+        hello[i].visible = close; n.armR.rotation.z = close ? 2.4 + Math.sin(T * 9) * 0.35 : 0;
+      });
+
+      umbrella.visible = rain > 0.15 && !inside && !driving && !sleeping && swimAmt < 0.2 && !skate && zone !== 'stadium';
+      if (umbrella.visible) { umbrella.position.set(player.position.x, player.position.y, player.position.z); umbrella.rotation.y = player.rotation.y; }
+
+      const dark = night && !inside && !driving;
+      torch.intensity = dark ? 1.3 : 0; beam.visible = dark && swimAmt < 0.2 && zone !== 'beach';
+      if (dark) {
+        const a = player.rotation.y; torch.position.set(player.position.x + Math.sin(a) * 1.6, player.position.y + 2.2, player.position.z + Math.cos(a) * 1.6);
+        beam.position.set(player.position.x + Math.sin(a) * 3, 0.14, player.position.z + Math.cos(a) * 3); beam.rotation.y = a;
+      }
+
+      boat.visible = beach;
+      if (beach) { const a = 1.1 + Math.sin(T * 0.05) * 1.1, R = coastR(a) * seaR + 9; boat.position.set(ISL.x + Math.cos(a) * R, WATER_Y + Math.sin(T * 1.4) * 0.12 - 0.1, ISL.z + Math.sin(a) * R); boat.rotation.y = -a + (Math.cos(T * 0.05) > 0 ? 0 : Math.PI); boat.rotation.z = Math.sin(T * 1.1) * 0.05; }
+      gulls.forEach(g => {
+        g.g.visible = beach; if (!beach) return;
+        const a = T * (0.35 + g.i * 0.04) + g.i * 1.3, r = 6 + g.i * 2.2; g.g.position.set(p.x + Math.cos(a) * r, 6 + Math.sin(T + g.i) * 0.8, p.z - 4 + Math.sin(a) * r * 0.6); g.g.rotation.y = -a; g.a.rotation.z = Math.sin(T * 6 + g.i) * 0.45; g.b.rotation.z = -g.a.rotation.z;
+      });
+      const river = zone === 'valle' && !inside;
+      fishes.forEach((f, i) => {
+        f.t += dt * 0.55; const u = f.t % 3;
+        if (f.t >= 3 || (!f.x && !f.z)) {
+          f.t = i * 0.3;
+          if (river) { f.x = -41 + (Math.random() - 0.5) * 4; f.z = -900 - 34 + Math.random() * 70; }
+          else { const a = Math.atan2(p.z - ISL.z, p.x - ISL.x) + (Math.random() - 0.5) * 0.9, R = coastR(a) * seaR + 1 + Math.random() * 6; f.x = ISL.x + Math.cos(a) * R; f.z = ISL.z + Math.sin(a) * R; }
+        }
+        f.g.visible = (beach || river) && u < 1;
+        if (f.g.visible) { f.g.position.set(f.x + u * 1.6, (beach ? WATER_Y : 0.05) + Math.sin(u * Math.PI) * 1.5, f.z); f.g.rotation.set(-Math.cos(u * Math.PI) * 1.1, Math.PI / 2, 0); }
+      });
+
+      neons.forEach((m, i) => { m.color.setScalar(night ? (Math.sin(T * 7 + i * 2) > -0.93 ? 1 : 0.35) : 0.7); });
+
+      mangos.forEach(m => {
+        if (m.shake > 0) { m.shake -= dt; m.top.rotation.z = Math.sin(T * 30) * 0.08 * Math.max(0, m.shake); m.fall.visible = m.shake > 0; m.fall.position.y = Math.max(0.2, 2.4 - (1.2 - m.shake) * (1.2 - m.shake) * 9); }
+        if (m.z > -500) m.g.visible = inC;
+      });
+      if (spotMark) { spotMark.visible = beach; castle.visible = beach; spotMark.position.y = spot.y + 2.4 + Math.sin(T * 2.5) * 0.2; } else beachSpot();
+    }
+    requestAnimationFrame(loop58);
+    window.__cvV58 = { conga, soccer, goal: [gx, gz], seller, cats, mangos, beachSpot, setEmote, boom, HUBn: () => HUB.length };
   })();
 
   updateHUD();
